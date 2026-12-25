@@ -6,6 +6,11 @@ import {
   ListChecks, MessageSquare, RotateCcw, Upload, Bell, ToggleLeft, ToggleRight, Play
 } from 'lucide-react';
 import heroImage from './assets/heroImage.jpg';
+import {
+  ADMIN_CODE, SUPABASE_URL, SUPABASE_ANON_KEY, getSiteCases, getSiteCore, getSiteFull, getSiteSpa,
+  sendBooking, sendReview, updateSite,
+} from './lib/supabase.js';
+import { SPA_SCHEDULE, STUDIO_SCHEDULE, availableSlots, normalizePhone } from './lib/schedule.js';
 
 const NAV = [
   { id: 'home', label: 'Головна' },
@@ -18,81 +23,6 @@ const NAV = [
 
 const MONTHS_UA = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
 const WEEKDAYS_UA = ['Пн','Вт','Ср','Чт','Пт','Сб','Нд'];
-const TIME_SLOTS = ['10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'];
-const ADMIN_CODE = 'L_Cosmetolog2012';
-
-const SUPABASE_URL = 'https://nkdgittctxmvbpwpskzv.supabase.co';    
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5rZGdpdHRjdHhtdmJwd3Bza3p2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUwNTIwMTEsImV4cCI6MjEwMDYyODAxMX0.Lpg6Kaf11_b0-4c0CmapEtTc_B1jARB014A_YjOAo_U';
-
-const FORMSPREE_ENDPOINT = 'https://formspree.io/f/mvzedgbk'; 
-
-const TELEGRAM_BOT_TOKEN = '8733289642:AAH3yI5RVU435qPUng14_FxgMDtE54rEHxk'; 
-const TELEGRAM_CHAT_ID = '478064270';
-
-async function sendTelegramMessage(text) {
-  try {
-    const response = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        chat_id: TELEGRAM_CHAT_ID,
-        text: text,
-        parse_mode: 'HTML',
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error('Помилка при відправці в Telegram');
-    }
-    return true;
-  } catch (error) {
-    console.error('Telegram Send Error:', error);
-    return false;
-  }
-}
-
-async function remoteGetSiteData() {
-  if (SUPABASE_URL && SUPABASE_ANON_KEY) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/site_data?select=payload&id=eq.1`, {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-    });
-    if (!res.ok) throw new Error('supabase get failed');
-    const rows = await res.json();
-    return rows && rows[0] ? rows[0].payload : null;
-  }
-  if (typeof window !== 'undefined' && window.storage && window.storage.get) {
-    const r = await window.storage.get('site-data', true);
-    return r && r.value ? JSON.parse(r.value) : null;
-  }
-  try {
-    const local = window.localStorage.getItem('linea-site-data');
-    return local ? JSON.parse(local) : null;
-  } catch (e) { return null; }
-}
-
-async function remoteSetSiteData(data) {
-  if (SUPABASE_URL && SUPABASE_ANON_KEY) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/site_data?id=eq.1`, {
-      method: 'PATCH',
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        'Content-Type': 'application/json',
-        Prefer: 'return=minimal',
-      },
-      body: JSON.stringify({ payload: data }),
-    });
-    if (!res.ok) throw new Error('supabase set failed');
-    return;
-  }
-  if (typeof window !== 'undefined' && window.storage && window.storage.set) {
-    await window.storage.set('site-data', JSON.stringify(data), true);
-    return;
-  }
-  window.localStorage.setItem('linea-site-data', JSON.stringify(data));
-}
 
 const DEFAULT_DATA = {
   settings: {
@@ -149,12 +79,11 @@ const DEFAULT_DATA = {
     { name: 'Марія Д.', service: 'RF-ліфтинг', rating: 5, text: 'Результат видно вже після трьох сеансів із курсу. Овал обличчя підтягнувся, шкіра виглядає відпочилою.' },
     { name: 'Ольга П.', service: 'Контурна пластика губ', rating: 4, text: 'Дуже акуратна, природна корекція — саме те, про що я просила. Набряк зійшов на другий день.' },
   ],
-  pendingReviews: [],
   spa: {
     heroEyebrow: 'SPA-ритуали · Харків',
     heroTitle: 'Head & Body SPA',
     heroSubtitle: 'Глибокий релакс для голови, обличчя, тіла та ніг. Повні та короткі протоколи тривалістю від 1,5 до 2,5 години.',
-    hours: 'Пн–Сб 9:00–20:30, неділя — за запитом',
+    hours: 'Пн–Сб 10:00–20:30, неділя — за запитом',
     programs: [
       { group: 'full', name: 'Head & Body SPA', parts: 'Голова · Обличчя · Тіло', duration: '2,5 год', price: '', img: '', text: 'Повний ритуал для голови, обличчя та тіла: догляд за шкірою голови, масаж обличчя та розслаблювальна робота з тілом.' },
       { group: 'full', name: 'Head & Face SPA', parts: 'Голова · Обличчя', duration: '2,5 год', price: '', img: '', text: 'Догляд за шкірою голови та обличчя: очищення, масаж і зволожувальні маски для відновлення та спокою.' },
@@ -488,9 +417,10 @@ function GlobalStyle() {
         margin-bottom: 8px;
       }
       @media (max-width: 1100px) {
-        .ls-hide-mobile {
-        display: none !important;
-        }
+        .ls-hide-mobile { display: none !important; }
+      }
+      @media (min-width: 1101px) {
+        .ls-hide-desktop { display: none !important; }
       }
       /* Медіа-запити для чутливості екранів */
       @media (max-width: 1024px) {
@@ -499,7 +429,6 @@ function GlobalStyle() {
       }
 
       @media (max-width: 768px) {
-        .ls-hide-mobile { display: none !important; }
         .ls-stack-mobile { grid-template-columns: 1fr !important; gap: 28px !important; }
         .ls-responsive-grid-2 { grid-template-columns: 1fr !important; gap: 12px; }
         .ls-admin-grid-2 { grid-template-columns: 1fr !important; }
@@ -512,10 +441,6 @@ function GlobalStyle() {
         .ls-slots-grid { grid-template-columns: repeat(2, 1fr) !important; }
         .ls-btn { width: 100%; }
         .ls-card { padding: 18px !important; }
-      }
-
-      @media (min-width: 769px) {
-        .ls-hide-desktop { display: none !important; }
       }
 
       @media (min-width: 1440px) {
@@ -844,7 +769,7 @@ function Footer({ setPage }) {
   );
 }
 
-function Calendar({ value, onChange }) {
+function Calendar({ value, onChange, isDisabled }) {
   const today = new Date(); today.setHours(0,0,0,0);
   const [view, setView] = useState(() => value ? new Date(value.getFullYear(), value.getMonth(), 1) : new Date(today.getFullYear(), today.getMonth(), 1));
 
@@ -873,7 +798,7 @@ function Calendar({ value, onChange }) {
           <button
             type="button"
             key={i}
-            disabled={d < today}
+            disabled={d < today || isDisabled(d)}
             className={`ls-day ${isSameDay(d, value) ? 'selected' : ''}`}
             onClick={() => onChange(d)}
           >{d.getDate()}</button>
@@ -884,22 +809,41 @@ function Calendar({ value, onChange }) {
 }
 
 function TimeSlots({ value, onChange, slots }) {
+  if (!slots.length) return <p style={{ fontSize: 13, color: 'var(--ink-soft)' }}>На цей день вільного часу вже немає. Оберіть іншу дату.</p>;
   return (
     <div className="ls-slots-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 8 }}>
-      {(slots || TIME_SLOTS).map(t => (
+      {slots.map(t => (
         <button type="button" key={t} className={`ls-slot ${value === t ? 'selected' : ''}`} onClick={() => onChange(t)}>{t}</button>
       ))}
     </div>
   );
 }
 
-function BookingForm({ dark, spaOnly = false, preset = null, slots = null, onSuccess = null }) {
+const SPA_PREFIX = 'SPA (';
+
+// Однакові назви з різною ціною розрізняємо в заявці за ціною
+function serviceNames(data) {
+  const items = data.serviceGroups.flatMap(g => g.items).filter(i => i.name);
+  const names = items.map(i => (items.filter(x => x.name === i.name).length > 1 ? `${i.name} — ${formatPrice(i.price)}` : i.name));
+  return [...new Set(names)];
+}
+
+// Приховане поле-пастка для спам-ботів
+function HoneypotField(props) {
+  return (
+    <div aria-hidden="true" style={{ position: 'absolute', left: -9999, width: 1, height: 1, overflow: 'hidden' }}>
+      <input type="text" name="website" tabIndex={-1} autoComplete="off" {...props} />
+    </div>
+  );
+}
+
+function BookingForm({ dark, spaOnly = false, preset = null, onSuccess = null }) {
   const { data } = useSiteData();
   const who = spaOnly ? 'майстер' : 'косметолог';
   const Who = spaOnly ? 'Майстер' : 'Косметолог';
   const spaNames = ((data.spa && data.spa.programs) || []).filter(p => p.name).map(spaLabel);
-  const allServiceNames = spaOnly ? spaNames : [...data.serviceGroups.flatMap(g => g.items.map(i => i.name)), ...spaNames];
-  const [form, setForm] = useState({ firstName: '', lastName: '', service: '', date: null, time: '', phone: '' });
+  const allServiceNames = spaOnly ? spaNames : [...serviceNames(data), ...spaNames];
+  const [form, setForm] = useState({ firstName: '', lastName: '', service: '', date: null, time: '', phone: '', website: '' });
   useEffect(() => { if (preset && preset.name) setForm(f => ({ ...f, service: preset.name })); }, [preset]);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
@@ -907,11 +851,24 @@ function BookingForm({ dark, spaOnly = false, preset = null, slots = null, onSuc
 
   const update = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
 
+  const schedule = spaOnly || form.service.startsWith(SPA_PREFIX) ? SPA_SCHEDULE : STUDIO_SCHEDULE;
+  const isDisabled = (d) => availableSlots(schedule, d).length === 0;
+  const slots = availableSlots(schedule, form.date);
+
   const submit = async (e) => {
     e.preventDefault();
     
     if (!form.firstName.trim() || !form.lastName.trim() || !form.service || !form.phone.trim() || !form.date || !form.time) {
       setError('Заповніть ім’я, прізвище, послугу, бажані дату і час, а також телефон.');
+      return;
+    }
+    const phone = normalizePhone(form.phone);
+    if (!phone) {
+      setError('Перевірте номер телефону — наприклад, 067 123 45 67.');
+      return;
+    }
+    if (!slots.includes(form.time)) {
+      setError('На обрану дату цей час недоступний. Оберіть інший день або час.');
       return;
     }
     setError('');
@@ -921,25 +878,36 @@ function BookingForm({ dark, spaOnly = false, preset = null, slots = null, onSuc
       ? form.date.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' }) 
       : 'Не вказано';
 
-    const message = `<b>✨ НОВА ЗАЯВКА НА ЗАПИС!</b>\n\n<b>Клієнт:</b> ${form.firstName.trim()} ${form.lastName.trim()}\n<b>Телефон:</b> ${form.phone.trim()}\n<b>Послуга:</b> ${form.service}\n<b>Дата:</b> ${dateLabelForSend}\n<b>Час:</b> ${form.time}`;
-
-    const ok = await sendTelegramMessage(message);
+    let failure = '';
+    try {
+      await sendBooking({
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        phone,
+        service: form.service,
+        date: dateLabelForSend,
+        time: form.time,
+        website: form.website,
+      });
+    } catch {
+      failure = `Не вдалося надіслати заявку. Спробуйте ще раз або зателефонуйте: ${data.settings.phone}.`;
+    }
     setSending(false);
 
-    if (ok) {
+    if (!failure) {
       if (onSuccess) {                                   // ← НОВОЕ
         onSuccess({                                      // ← НОВОЕ
           firstName: form.firstName.trim(),
           service: form.service,
           date: dateLabelForSend,
           time: form.time,
-          phone: form.phone.trim(),
+          phone,
         });
       } else {
         setSent(true);
       }
     } else {
-      setError('Не вдалося надіслати заявку — перевірте інтернет-з’єднання та спробуйте ще раз.');
+      setError(failure);
     }
   };
 
@@ -956,7 +924,7 @@ function BookingForm({ dark, spaOnly = false, preset = null, slots = null, onSuc
         <p style={{ fontSize: 14, color: labelColor, marginBottom: 20 }}>
           {form.firstName}, ми отримали вашу заявку на «{form.service}». {Who} зв’яжеться з вами за номером {form.phone}, щоб узгодити візит — постараємося потрапити у бажаний час: {dateLabel}, {form.time}.
         </p>
-        <button className="ls-btn ls-btn-outline" style={dark ? { color: '#fff', borderColor: 'rgba(255,255,255,0.4)' } : {}} onClick={() => { setSent(false); setForm({ firstName: '', lastName: '', service: '', date: null, time: '', phone: '' }); }}>
+        <button className="ls-btn ls-btn-outline" style={dark ? { color: '#fff', borderColor: 'rgba(255,255,255,0.4)' } : {}} onClick={() => { setSent(false); setForm({ firstName: '', lastName: '', service: '', date: null, time: '', phone: '', website: '' }); }}>
           Надіслати ще одну заявку
         </button>
       </div>
@@ -985,7 +953,7 @@ function BookingForm({ dark, spaOnly = false, preset = null, slots = null, onSuc
       <div style={{ marginBottom: 16 }}>
         <label className="ls-label" style={{ color: labelColor }}>Бажана дата</label>
         <div style={{ background: dark ? 'rgba(255,255,255,0.04)' : 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: 2, padding: 14 }}>
-          <Calendar value={form.date} onChange={(d) => setForm(f => ({ ...f, date: d }))} />
+          <Calendar value={form.date} isDisabled={isDisabled} onChange={(d) => setForm(f => ({ ...f, date: d }))} />
         </div>
       </div>
       <div style={{ marginBottom: 20 }}>
@@ -994,8 +962,9 @@ function BookingForm({ dark, spaOnly = false, preset = null, slots = null, onSuc
       </div>
       <div style={{ marginBottom: 20 }}>
         <label className="ls-label" style={{ color: labelColor }}>Телефон</label>
-        <input className="ls-input" placeholder="+38 (0__) ___-__-__" value={form.phone} onChange={update('phone')} />
+        <input className="ls-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+38 (0__) ___-__-__" value={form.phone} onChange={update('phone')} />
       </div>
+      <HoneypotField value={form.website} onChange={update('website')} />
       {error && <p style={{ fontSize: 13, color: 'var(--clay-dark)', marginBottom: 16 }}>{error}</p>}
       <button type="submit" disabled={sending} className="ls-btn ls-btn-primary" style={{ width: '100%', justifyContent: 'center', opacity: sending ? 0.7 : 1, cursor: sending ? 'wait' : 'pointer' }}>
         {sending ? 'Надсилаємо…' : <>Надіслати заявку <Send size={15} /></>}
@@ -1281,7 +1250,7 @@ function ServicesPage() {
             </div>
             <div className="ls-card">
               {g.items.map((it, ii) => (
-                <div key={it.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 'clamp(12px, 2vw, 18px) clamp(16px, 3vw, 24px)', borderTop: ii === 0 ? 'none' : '1px solid var(--line)', gap: 12 }}>
+                <div key={ii} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 'clamp(12px, 2vw, 18px) clamp(16px, 3vw, 24px)', borderTop: ii === 0 ? 'none' : '1px solid var(--line)', gap: 12 }}>
                   <div>
                     <p style={{ fontSize: 'clamp(14px, 1.8vw, 15px)', marginBottom: 4 }}>{it.name}</p>
                     <p className="f-mono" style={{ fontSize: 11, color: 'var(--ink-faint)' }}>{it.time}</p>
@@ -1298,7 +1267,7 @@ function ServicesPage() {
 }
 
 function PortfolioPage() {
-  const { data } = useSiteData();
+  const { data, loaded } = useSiteData();
   return (
     <Container style={{ padding: 'clamp(32px, 5vw, 64px) clamp(16px, 4vw, 24px) clamp(48px, 8vw, 96px)' }}>
       <Reveal>
@@ -1306,6 +1275,9 @@ function PortfolioPage() {
         <h1 className="f-display" style={{ fontSize: 'clamp(28px, 4vw, 40px)', marginBottom: 16 }}>Портфоліо</h1>
         <p style={{ fontSize: 15, color: 'var(--ink-soft)', maxWidth: 560, marginBottom: 40 }}>Наші роботи та результати процедур до і після.</p>
       </Reveal>
+      {data.cases.length === 0 && (
+        <p style={{ fontSize: 14, color: 'var(--ink-soft)' }}>{loaded.cases ? 'Не вдалося завантажити фото. Оновіть сторінку.' : 'Завантажуємо фото…'}</p>
+      )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: 32 }}>
         {data.cases.map((c, i) => (
           <Reveal key={i} delay={i * 0.08}><PortfolioCard item={c} /></Reveal>
@@ -1316,9 +1288,9 @@ function PortfolioPage() {
 }
 
 function ReviewSubmitForm() {
-  const { data, submitPendingReview } = useSiteData();
-  const serviceNames = [...data.serviceGroups.flatMap(g => g.items.map(i => i.name)), ...((data.spa && data.spa.programs) || []).filter(p => p.name).map(spaLabel)];
-  const [form, setForm] = useState({ name: '', service: '', rating: 5, text: '' });
+  const { data } = useSiteData();
+  const reviewServices = [...new Set(data.serviceGroups.flatMap(g => g.items.map(i => i.name))), ...((data.spa && data.spa.programs) || []).filter(p => p.name).map(spaLabel)];
+  const [form, setForm] = useState({ name: '', service: '', rating: 5, text: '', website: '' });
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -1332,9 +1304,9 @@ function ReviewSubmitForm() {
     setError('');
     setSending(true);
     try {
-      await submitPendingReview(form);
+      await sendReview({ ...form, name: form.name.trim(), text: form.text.trim() });
       setSent(true);
-    } catch (err) {
+    } catch {
       setError('Не вдалося надіслати відгук. Спробуйте ще раз трохи пізніше.');
     }
     setSending(false);
@@ -1360,7 +1332,7 @@ function ReviewSubmitForm() {
           <label className="ls-label">Послуга</label>
           <select className="ls-input" value={form.service} onChange={(e) => setForm(f => ({ ...f, service: e.target.value }))}>
             <option value="">Оберіть послугу</option>
-            {serviceNames.map(s => <option key={s} value={s}>{s}</option>)}
+            {reviewServices.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
       </div>
@@ -1374,6 +1346,7 @@ function ReviewSubmitForm() {
         <label className="ls-label">Текст відгуку</label>
         <textarea className="ls-input" rows={4} value={form.text} onChange={(e) => setForm(f => ({ ...f, text: e.target.value }))} />
       </div>
+      <HoneypotField value={form.website} onChange={(e) => setForm(f => ({ ...f, website: e.target.value }))} />
       {error && <p style={{ fontSize: 13, color: 'var(--clay-dark)', marginBottom: 12 }}>{error}</p>}
       <button type="submit" disabled={sending} className="ls-btn ls-btn-primary" style={{ opacity: sending ? 0.7 : 1 }}>
         {sending ? 'Надсилаємо…' : 'Надіслати відгук'}
@@ -1519,23 +1492,64 @@ function AdminField({ label, ...props }) {
 function structuredCloneSafe(obj) { return JSON.parse(JSON.stringify(obj)); }
 
 function AdminPage() {
-  const { data, persist } = useSiteData();
   const [unlocked, setUnlocked] = useState(false);
-  const [tab, setTab] = useState('services');
-  const [draft, setDraft] = useState(data);
-  const [savedMsg, setSavedMsg] = useState('');
-
-  useEffect(() => { setDraft(data); }, [data]);
-
   if (!unlocked) return <AdminGate onUnlock={() => setUnlocked(true)} />;
+  return <AdminLoader />;
+}
 
-  const save = async () => {
-    await persist(draft);
-    setSavedMsg('Зміни збережено і вони вже видимі усім відвідувачам сайту.');
-    setTimeout(() => setSavedMsg(''), 3000);
+function AdminNote({ children }) {
+  return <Container style={{ padding: 'clamp(48px, 8vw, 96px) clamp(16px, 4vw, 24px)' }}><div style={{ fontSize: 14, color: 'var(--ink-soft)' }}>{children}</div></Container>;
+}
+
+// Редагувати можна лише повністю завантажені дані, інакше збереження затре фото
+function AdminLoader() {
+  const [loaded, setLoaded] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    getSiteFull().then((site) => {
+      if (cancelled) return;
+      if (!site) throw new Error('empty site');
+      setLoaded({ site: mergeSite(DEFAULT_DATA, site), reviews: site.pendingReviews || [] });
+    }).catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, []);
+  if (failed) return <AdminNote>Не вдалося завантажити дані. Оновіть сторінку.</AdminNote>;
+  if (!loaded) return <AdminNote>Завантажуємо вміст сайту…</AdminNote>;
+  return <AdminEditor initial={loaded} />;
+}
+
+function AdminEditor({ initial }) {
+  const { applySite } = useSiteData();
+  const [tab, setTab] = useState('services');
+  const [draft, setDraft] = useState(initial.site);
+  const [pending, setPending] = useState(initial.reviews);
+  const [savedMsg, setSavedMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const run = async (action, successMsg) => {
+    setBusy(true);
+    setErrorMsg('');
+    setSavedMsg('');
+    try {
+      await action();
+      setSavedMsg(successMsg);
+      setTimeout(() => setSavedMsg(''), 3000);
+    } catch {
+      setErrorMsg('Не збережено: перевірте інтернет і спробуйте ще раз.');
+    }
+    setBusy(false);
   };
 
-  const pendingCount = (data.pendingReviews || []).length;
+  const save = () => run(async () => {
+    // Відгуки, що надійшли під час редагування, не втрачаються
+    const updated = await updateSite(fresh => ({ ...draft, pendingReviews: fresh.pendingReviews || [] }));
+    setPending(updated.pendingReviews);
+    applySite(updated);
+  }, 'Зміни збережено і вони вже видимі усім відвідувачам сайту.');
+
+  const pendingCount = pending.length;
   const categoryOptions = Array.from(new Set(draft.serviceGroups.map(g => g.title).filter(Boolean)));
 
   const tabs = [
@@ -1546,19 +1560,22 @@ function AdminPage() {
     { id: 'moderation', label: `Модерація${pendingCount ? ` (${pendingCount})` : ''}`, icon: <Bell size={16} /> },
     { id: 'settings', label: 'Налаштування', icon: <SettingsIcon size={16} /> },
   ];
-  const approveReview = async (review) => {
-    const updated = {
-      ...data,
-      reviews: [...data.reviews, { name: review.name, service: review.service, rating: review.rating, text: review.text }],
-      pendingReviews: (data.pendingReviews || []).filter(r => r.id !== review.id),
-    };
-    await persist(updated);
-  };
+  const without = (list, review) => (list || []).filter(r => r.id !== review.id);
+  const approveReview = (review) => run(async () => {
+    const added = { name: review.name, service: review.service, rating: review.rating, text: review.text };
+    // Публікуємо лише відгук, без незбережених правок з інших вкладок
+    const updated = await updateSite(fresh => ({
+      ...fresh, reviews: [...(fresh.reviews || []), added], pendingReviews: without(fresh.pendingReviews, review),
+    }));
+    applySite(updated);
+    setDraft(d => ({ ...d, reviews: [...d.reviews, added] }));
+    setPending(updated.pendingReviews);
+  }, 'Відгук опубліковано.');
 
-  const rejectReview = async (review) => {
-    const updated = { ...data, pendingReviews: (data.pendingReviews || []).filter(r => r.id !== review.id) };
-    await persist(updated);
-  };
+  const rejectReview = (review) => run(async () => {
+    const updated = await updateSite(fresh => ({ ...fresh, pendingReviews: without(fresh.pendingReviews, review) }));
+    setPending(updated.pendingReviews);
+  }, 'Відгук видалено.');
 
   return (
     <Container style={{ padding: 'clamp(32px, 5vw, 48px) clamp(16px, 4vw, 24px) clamp(48px, 8vw, 96px)' }}>
@@ -1569,10 +1586,11 @@ function AdminPage() {
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', width: 'auto' }}>
           <button className="ls-btn ls-btn-outline ls-btn-sm" onClick={() => setDraft(structuredCloneSafe(DEFAULT_DATA))}><RotateCcw size={14} /> Скинути</button>
-          <button className="ls-btn ls-btn-primary ls-btn-sm" onClick={save}>Зберегти</button>
+          <button className="ls-btn ls-btn-primary ls-btn-sm" onClick={save} disabled={busy}>{busy ? 'Зачекайте…' : 'Зберегти'}</button>
         </div>
       </div>
       {savedMsg && <p style={{ fontSize: 13, color: 'var(--sage)', marginBottom: 8 }}>{savedMsg}</p>}
+      {errorMsg && <p role="alert" style={{ fontSize: 13, color: 'var(--clay-dark)', marginBottom: 8 }}>{errorMsg}</p>}
       <p style={{ fontSize: 12, color: 'var(--ink-faint)', marginBottom: 32 }}>Зміни зберігаються у загальному сховищі сайту: їх побачать усі, хто відкриває цю сторінку.</p>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 28, flexWrap: 'wrap' }}>
@@ -1827,18 +1845,18 @@ function AdminPage() {
 
       {tab === 'moderation' && (
         <div>
-          {(data.pendingReviews || []).length === 0 && (
+          {pending.length === 0 && (
             <p style={{ fontSize: 14, color: 'var(--ink-faint)' }}>Немає відгуків, що очікують модерації.</p>
           )}
-          {(data.pendingReviews || []).map((r) => (
+          {pending.map((r) => (
             <AdminSection
               key={r.id}
               title={r.name || 'Без імені'}
               icon={<MessageSquare size={16} color="var(--sage)" />}
               actions={
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <button className="ls-btn ls-btn-primary ls-btn-sm" onClick={() => approveReview(r)}><Check size={14} /> Підтвердити</button>
-                  <button className="ls-btn-danger" onClick={() => rejectReview(r)}><X size={15} /></button>
+                  <button className="ls-btn ls-btn-primary ls-btn-sm" disabled={busy} onClick={() => approveReview(r)}><Check size={14} /> Підтвердити</button>
+                  <button className="ls-btn-danger" aria-label="Відхилити відгук" disabled={busy} onClick={() => rejectReview(r)}><X size={15} /></button>
                 </div>
               }
             >
@@ -1872,23 +1890,12 @@ function AdminPage() {
         </AdminSection>
       )}
 
-      {tab === 'settings' && (
-        <div className="ls-card" style={{ padding: 20, background: 'var(--surface-soft)' }}>
-          <p style={{ fontSize: 13, marginBottom: 6 }}>
-            <strong>Спільне сховище (Supabase):</strong> {SUPABASE_URL ? 'підключено ✓' : 'не підключено — зміни бачите поки що лише ви, налаштуйте перед запуском'}
-          </p>
-          <p style={{ fontSize: 13 }}>
-            <strong>Пошта для заявок (Formspree):</strong> {FORMSPREE_ENDPOINT ? 'підключено ✓' : 'не підключено — заявки поки нікуди не надсилаються'}
-          </p>
-        </div>
-      )}
     </Container>
   );
 }
 
 
 /* ===================== SPA ===================== */
-const SPA_SLOTS = ['09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00'];
 const SPA_GRADIENTS = [
   'linear-gradient(135deg,#5A3E2E 0%,#2A1F1A 100%)',
   'linear-gradient(135deg,#3A3633 0%,#1B1816 100%)',
@@ -1990,7 +1997,7 @@ function SpaMedia({ item, index }) {
 }
 
 function SpaPage({ setPage, onBooked }) {  // ← НОВОЕ: onBooked
-  const { data } = useSiteData();
+  const { data, loaded } = useSiteData();
   const spa = data.spa || DEFAULT_DATA.spa;
   const s = data.settings;
   const cleanPhone = s.phone.replace(/[^0-9+]/g, '');
@@ -2054,6 +2061,9 @@ function SpaPage({ setPage, onBooked }) {  // ← НОВОЕ: onBooked
       <div ref={programsRef} style={{ scrollMarginTop: 90 }}>
         <Container style={{ padding: 'clamp(24px, 4vw, 40px) clamp(16px, 4vw, 24px) clamp(40px, 6vw, 72px)' }}>
           <SpaHeading eyebrow="Програми" title="Види SPA" text="Оберіть повний або короткий протокол. Остаточну програму та час узгодимо під ваш запит." />
+          {programs.length === 0 && (
+            <p style={{ fontSize: 14, color: 'var(--ink-soft)' }}>{loaded.spa ? 'Не вдалося завантажити програми. Оновіть сторінку або зателефонуйте нам.' : 'Завантажуємо програми…'}</p>
+          )}
           {renderGroup('Повний протокол', '2,5 години', full, 0)}
           {renderGroup('Короткий протокол', '1,5 години', short, full.length)}
         </Container>
@@ -2166,7 +2176,7 @@ function SpaPage({ setPage, onBooked }) {  // ← НОВОЕ: onBooked
               <h2 className="f-display" style={{ fontSize: 'clamp(26px, 4vw, 36px)', margin: '0 0 16px' }}>Забронюйте свій SPA-ритуал</h2>
               <p style={{ fontSize: 14, color: 'var(--ink-soft)', maxWidth: 400 }}>Оберіть програму, дату та час — адміністратор зв’яжеться з вами, щоб підтвердити візит. Останній початок ритуалу — о 18:00, щоб повний протокол завершився до 20:30.</p>
             </Reveal>
-            <Reveal delay={0.1}><BookingForm spaOnly preset={preset} slots={SPA_SLOTS} onSuccess={onBooked} /></Reveal>
+            <Reveal delay={0.1}><BookingForm spaOnly preset={preset} onSuccess={onBooked} /></Reveal>
           </div>
         </Container>
       </div>
@@ -2258,10 +2268,16 @@ function pageForPath(pathname) {
   return PAGE_IDS.includes(id) ? id : 'home';
 }
 
+function mergeSite(base, site) {
+  const { pendingReviews: _legacy, ...rest } = site;
+  return { ...base, ...rest, settings: { ...base.settings, ...rest.settings } };
+}
+
 export default function App() {
   const [page, setPageState] = useState(() => (typeof window !== 'undefined' ? pageForPath(window.location.pathname) : 'home'));
-  const [data, setData] = useState(DEFAULT_DATA);
+  const [data, setData] = useState(() => ({ ...DEFAULT_DATA, cases: [], spa: { ...DEFAULT_DATA.spa, programs: [], portfolio: [] } }));
   const [ready, setReady] = useState(false);
+  const [loaded, setLoaded] = useState({ spa: false, cases: false });
   const [thanksInfo, setThanksInfo] = useState(null);   // ← НОВОЕ
 
   const navigate = useCallback((id, opts = {}) => {
@@ -2280,55 +2296,56 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  // Спочатку легкі тексти й ціни, щоб сайт з'явився одразу; фото — окремо
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const parsed = await remoteGetSiteData();
-        if (parsed && !cancelled) {
-          setData(d => ({ ...d, ...parsed, settings: { ...d.settings, ...parsed.settings } }));
+        const core = await getSiteCore();
+        if (core && !cancelled) {
+          setData(d => ({
+            ...d,
+            settings: { ...d.settings, ...core.settings },
+            serviceGroups: core.serviceGroups || d.serviceGroups,
+            reviews: core.reviews || d.reviews,
+            spa: {
+              ...d.spa,
+              heroEyebrow: core.spaEyebrow ?? d.spa.heroEyebrow,
+              heroTitle: core.spaTitle ?? d.spa.heroTitle,
+              heroSubtitle: core.spaSubtitle ?? d.spa.heroSubtitle,
+              hours: core.spaHours ?? d.spa.hours,
+            },
+          }));
         }
-      } catch (e) {
-        /* сховище ще порожнє або недоступне */
+      } catch {
+        /* сховище недоступне — показуємо стандартний вміст */
       }
       if (!cancelled) setReady(true);
+      try {
+        const spa = await getSiteSpa();
+        if (!cancelled) setData(d => ({ ...d, spa: spa || DEFAULT_DATA.spa }));
+      } catch {
+        /* сторінка SPA покаже контакти без програм */
+      }
+      if (!cancelled) setLoaded(l => ({ ...l, spa: true }));
     })();
     return () => { cancelled = true; };
   }, []);
 
-  const persist = async (newData) => {
-    setData(newData);
-    try { await remoteSetSiteData(newData); }
-    catch (e) { console.error('storage error', e); }
-  };
+  // Портфоліо важить найбільше, тому завантажуємо його лише за потреби
+  useEffect(() => {
+    if (page !== 'portfolio' || loaded.cases) return;
+    let cancelled = false;
+    getSiteCases()
+      .then(cases => { if (!cancelled) setData(d => ({ ...d, cases: cases || [] })); }, () => {})
+      .finally(() => { if (!cancelled) setLoaded(l => ({ ...l, cases: true })); });
+    return () => { cancelled = true; };
+  }, [page, loaded.cases]);
 
-  const submitPendingReview = async (review) => {
-    let latest = data;
-    try {
-      const fresh = await remoteGetSiteData();
-      if (fresh) latest = { ...data, ...fresh, settings: { ...data.settings, ...fresh.settings } };
-    } catch (e) { /* якщо не вдалося — використовуємо поточний стейт */ }
-
-    const newReview = {
-      id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()),
-      name: review.name,
-      service: review.service,
-      rating: review.rating,
-      text: review.text,
-      createdAt: new Date().toISOString(),
-    };
-    const updated = { ...latest, pendingReviews: [...(latest.pendingReviews || []), newReview] };
-    await persist(updated);
-
-    const stars = '⭐'.repeat(review.rating);
-    const message = `<b>💬 НОВИЙ ВІДГУК НА МОДЕРАЦІЮ!</b>\n\n<b>Ім'я:</b> ${review.name}\n<b>Послуга:</b> ${review.service}\n<b>Оцінка:</b> ${stars} (${review.rating}/5)\n<b>Текст відгуку:</b>\n${review.text}`;
-
-    try {
-      await sendTelegramMessage(message);
-    } catch (e) {
-      /* сповіщення другорядне */
-    }
-  };
+  const applySite = useCallback((site) => {
+    setData(d => mergeSite(d, site));
+    setLoaded({ spa: true, cases: true });
+  }, []);
 
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'auto' }); }, [page]);
 
@@ -2348,7 +2365,7 @@ export default function App() {
   }
 
   return (
-    <SiteDataContext.Provider value={{ data, persist, submitPendingReview }}>
+    <SiteDataContext.Provider value={{ data, loaded, applySite }}>
       <div className={`ls-root${page === 'spa' || page === 'thanks' ? ' ls-theme-spa' : ''}`}>
         <GlobalStyle />
         <Header page={page} setPage={navigate} />
